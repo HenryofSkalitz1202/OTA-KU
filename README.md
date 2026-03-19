@@ -69,7 +69,7 @@ OTA-KU adalah sistem berbasis web yang dirancang untuk mengelola program Orang T
 1. Clone repository ke server.
 
     ```bash
-    git clone git@gitlab.informatika.org:Sandwicheese/if3250_k01_g04_iom-02.git
+    git clone https://github.com/HenryofSkalitz1202/OTA-KU.git
     ```
 
 2. Tambahkan file `.env` dan `.env.local` pada folder backend dengan isi seperti pada `.env.example`. Tambahkan juga file `.env` pada folder frontend dengan isi seperti pada `.env.example`.
