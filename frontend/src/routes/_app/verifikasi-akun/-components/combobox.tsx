@@ -33,6 +33,8 @@ type NotesVerificationFormValues = z.infer<
   typeof NotesVerificationRequestSchema
 >;
 
+// Note: You might want to rename this component in the future, 
+// as "Combobox" usually refers to a searchable dropdown menu!
 function Combobox({
   id,
   name,
@@ -52,8 +54,11 @@ function Combobox({
 
   const form = useForm<NotesVerificationFormValues>({
     resolver: zodResolver(NotesVerificationRequestSchema),
+    shouldUnregister: false,
     defaultValues: {
       bill: 0,
+      notes: "",
+      adminOnlyNotes: "",
     },
   });
 
@@ -69,17 +74,16 @@ function Combobox({
       toast.success("Berhasil mengubah status", {
         description: "Status berhasil diubah",
       });
-      if (type === "ota") {
-        queryClient.invalidateQueries({
-          queryKey: ["listOrangTuaAdmin"],
-          refetchType: "active",
-        });
-      } else {
-        queryClient.invalidateQueries({
-          queryKey: ["listMahasiswaAdmin"],
-          refetchType: "active",
-        });
-      }
+      
+      // Close dialogs and reset on success
+      setOpenAccept(false);
+      setOpenReject(false);
+      form.reset();
+
+      queryClient.invalidateQueries({
+        queryKey: type === "ota" ? ["listOrangTuaAdmin"] : ["listMahasiswaAdmin"],
+        refetchType: "active",
+      });
     },
     onError: (_error, _variables, context) => {
       toast.dismiss(context);
@@ -88,11 +92,10 @@ function Combobox({
       });
     },
     onMutate: () => {
-      const loading = toast.loading("Sedang mengubah status...", {
+      return toast.loading("Sedang mengubah status...", {
         description: "Mohon tunggu sebentar",
         duration: Infinity,
       });
-      return loading;
     },
   });
 
@@ -105,12 +108,25 @@ function Combobox({
     enabled: false,
   });
 
-  async function onSubmit(data: NotesVerificationFormValues) {
-    applicationStatusCallbackMutation.mutate(data);
-  }
+  const handleAction = (targetStatus: "accepted" | "rejected") => (e: React.FormEvent) => {
+    e.preventDefault();
+
+    // Apply our overrides to satisfy Zod
+    form.setValue("status" as any, targetStatus);
+    
+    if (type === "ota") {
+      form.setValue("notes", "-");
+      form.setValue("adminOnlyNotes", "-");
+      form.setValue("bill", 0);
+    }
+
+    form.handleSubmit((validData) => {
+      applicationStatusCallbackMutation.mutate(validData);
+    })();
+  };
 
   useEffect(() => {
-    if (type === "mahasiswa" && data) {
+    if (type === "mahasiswa" && data?.body) {
       form.reset({
         bill: data.body.bill ?? 0,
         notes: data.body.notes ?? "",
@@ -125,12 +141,13 @@ function Combobox({
     <div className="flex gap-6">
       {status === "pending" || status === "reapply" ? (
         <>
+          {/* ACCEPT DIALOG */}
           <Dialog open={openAccept} onOpenChange={setOpenAccept}>
             <DialogTrigger disabled={isDisabled}>
               <CircleCheck
                 className={cn(
                   "text-succeed h-5 w-5",
-                  !isDisabled && "hover:cursor-pointer",
+                  !isDisabled && "hover:cursor-pointer"
                 )}
               />
             </DialogTrigger>
@@ -147,86 +164,77 @@ function Combobox({
 
               <Form {...form}>
                 <form
-                  onSubmit={form.handleSubmit(onSubmit)}
+                  onSubmit={handleAction("accepted")}
                   className="flex flex-col gap-4"
                 >
-                  <FormField
-                    control={form.control}
-                    name="bill"
-                    render={({ field }) => {
-                      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-                      const { onChange, ...rest } = field;
+                  {type !== "ota" && (
+                    <>
+                      <FormField
+                        control={form.control}
+                        name="bill"
+                        render={({ field: { onChange, ...rest } }) => (
+                          <FormItem>
+                            <FormLabel>Kebutuhan Dana</FormLabel>
+                            <FormControl>
+                              <Input
+                                disabled={status !== "pending" && status !== "reapply"}
+                                placeholder="Masukkan dana kebutuhan"
+                                onChange={(e) => {
+                                  const value = e.target.value;
+                                  if (value === "" || /^([1-9]\d*|0)?$/.test(value)) {
+                                    onChange(value);
+                                  }
+                                }}
+                                {...rest}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
 
-                      return (
-                        <FormItem className={cn(type === "ota" && "hidden")}>
-                          <FormLabel>Kebutuhan Dana</FormLabel>
-                          <FormControl>
-                            <Input
-                              disabled={
-                                status !== "pending" && status !== "reapply"
-                              }
-                              placeholder="Masukkan dana kebutuhan"
-                              onChange={(e) => {
-                                const value = e.target.value;
-                                if (
-                                  value === "" ||
-                                  /^([1-9]\d*|0)?$/.test(value)
-                                ) {
-                                  field.onChange(value);
-                                }
-                              }}
-                              {...rest}
-                            />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      );
-                    }}
-                  />
+                      <FormField
+                        control={form.control}
+                        name="notes"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Catatan Mahasiswa</FormLabel>
+                            <FormControl>
+                              <Textarea
+                                disabled={status !== "pending" && status !== "reapply"}
+                                placeholder="Masukkan catatan"
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
 
-                  <FormField
-                    control={form.control}
-                    name="notes"
-                    render={({ field }) => (
-                      <FormItem className={cn(type === "ota" && "hidden")}>
-                        <FormLabel>Catatan Mahasiswa</FormLabel>
-                        <FormControl>
-                          <Textarea
-                            disabled={
-                              status !== "pending" && status !== "reapply"
-                            }
-                            placeholder="Masukkan catatan"
-                            {...field}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="adminOnlyNotes"
-                    render={({ field }) => (
-                      <FormItem className={cn(type === "ota" && "hidden")}>
-                        <FormLabel>Catatan Admin</FormLabel>
-                        <FormControl>
-                          <Textarea
-                            disabled={
-                              status !== "pending" && status !== "reapply"
-                            }
-                            placeholder="Masukkan catatan"
-                            {...field}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
+                      <FormField
+                        control={form.control}
+                        name="adminOnlyNotes"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Catatan Admin</FormLabel>
+                            <FormControl>
+                              <Textarea
+                                disabled={status !== "pending" && status !== "reapply"}
+                                placeholder="Masukkan catatan"
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </>
+                  )}
 
                   <div className="flex flex-row space-x-2">
                     <Button
                       variant="outline"
+                      type="button"
                       onClick={() => {
                         setOpenAccept(false);
                         form.reset();
@@ -237,15 +245,7 @@ function Combobox({
                       Batal
                     </Button>
                     <Button
-                      onClick={(e) => {
-                        e.preventDefault();
-                        form.setValue("status", "accepted");
-                        if (type === "ota") {
-                          form.setValue("notes", "-");
-                          form.setValue("adminOnlyNotes", "-");
-                        }
-                        form.handleSubmit(onSubmit)();
-                      }}
+                      type="submit"
                       className="flex-1"
                       disabled={form.formState.isSubmitting}
                     >
@@ -257,12 +257,13 @@ function Combobox({
             </DialogContent>
           </Dialog>
 
+          {/* REJECT DIALOG */}
           <Dialog open={openReject} onOpenChange={setOpenReject}>
             <DialogTrigger disabled={isDisabled}>
               <CircleX
                 className={cn(
                   "text-destructive h-5 w-5",
-                  !isDisabled && "hover:cursor-pointer",
+                  !isDisabled && "hover:cursor-pointer"
                 )}
               />
             </DialogTrigger>
@@ -278,48 +279,48 @@ function Combobox({
 
               <Form {...form}>
                 <form
-                  onSubmit={form.handleSubmit(onSubmit)}
+                  onSubmit={handleAction("rejected")}
                   className="flex flex-col gap-4"
                 >
-                  <FormField
-                    control={form.control}
-                    name="notes"
-                    render={({ field }) => (
-                      <FormItem className={cn(type === "ota" && "hidden")}>
-                        <FormLabel>Catatan Mahasiswa</FormLabel>
-                        <FormControl>
-                          <Textarea
-                            disabled={
-                              status !== "pending" && status !== "reapply"
-                            }
-                            placeholder="Masukkan catatan"
-                            {...field}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
+                  {type !== "ota" && (
+                    <>
+                      <FormField
+                        control={form.control}
+                        name="notes"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Catatan Mahasiswa</FormLabel>
+                            <FormControl>
+                              <Textarea
+                                disabled={status !== "pending" && status !== "reapply"}
+                                placeholder="Masukkan catatan"
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
 
-                  <FormField
-                    control={form.control}
-                    name="adminOnlyNotes"
-                    render={({ field }) => (
-                      <FormItem className={cn(type === "ota" && "hidden")}>
-                        <FormLabel>Catatan Admin</FormLabel>
-                        <FormControl>
-                          <Textarea
-                            disabled={
-                              status !== "pending" && status !== "reapply"
-                            }
-                            placeholder="Masukkan catatan"
-                            {...field}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
+                      <FormField
+                        control={form.control}
+                        name="adminOnlyNotes"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Catatan Admin</FormLabel>
+                            <FormControl>
+                              <Textarea
+                                disabled={status !== "pending" && status !== "reapply"}
+                                placeholder="Masukkan catatan"
+                                {...field}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </>
+                  )}
 
                   <div className="flex flex-row space-x-2">
                     <Button
@@ -336,15 +337,6 @@ function Combobox({
                     </Button>
                     <Button
                       type="submit"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        form.setValue("status", "rejected");
-                        if (type === "ota") {
-                          form.setValue("notes", "-");
-                          form.setValue("adminOnlyNotes", "-");
-                        }
-                        form.handleSubmit(onSubmit)();
-                      }}
                       className="flex-1"
                       disabled={form.formState.isSubmitting}
                     >
